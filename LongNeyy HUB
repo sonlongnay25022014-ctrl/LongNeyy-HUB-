@@ -1,0 +1,698 @@
+local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
+
+local Window = Rayfield:CreateWindow({
+   Name = "LongNeyy HUB [AIMBOT FIXED]",
+   LoadingTitle = "LongNeyy HUB Loading...",
+   LoadingSubtitle = "by LongNeyy",
+   ConfigurationSaving = {
+      Enabled = true,
+      FolderName = "LongNeyyHubConfig",
+      FileName = "MobileHubFixed"
+   },
+   Discord = { Enabled = false },
+   KeySystem = true,
+   KeySettings = {
+      Title = "LongNeyy HUB",
+      Subtitle = "Key System",
+      Note = "Nhập key để sử dụng Hub",
+      FileName = "LongNeyyHubKey",
+      SaveKey = true,
+      GrabKeyFromScript = true,
+      Key = {"LONGVIP250214"}
+   }
+})
+
+-- ==========================================
+-- SERVICES & GLOBAL VARIABLES
+-- ==========================================
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+local RunService = game:GetService("RunService")
+local Lighting = game:GetService("Lighting")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+
+-- Aimbot Settings
+local AimbotEnabled = false
+local AimPart = "Head"
+local FOVRadius = 150
+local ShowFOV = true
+local RainbowFOV = true
+local TeamCheck = false
+local WallCheck = false
+local Smoothness = 0.2
+
+-- Aim Advanced Settings
+local TargetLockPlayer = nil      -- Người chơi được chọn để lock (nil = không khóa)
+local AimPrediction = false
+local PredictionAmount = 0.5      -- Hệ số dự đoán (giây)
+local SpinbotEnabled = false
+local SpinSpeed = 10              -- Tốc độ xoay (độ/giây)
+local CameraFOV = 70              -- FOV mặc định
+local AimbotKeybind = nil         -- Keybind cho aimbot (nil = không dùng)
+
+-- ESP Settings
+local ESP_Enabled = false
+local ESP_Box = false
+local ESP_Tracer = false
+local ESP_Highlight = false
+local ESP_Name = false
+local ESP_Health = false
+local ESP_Distance = false
+
+local Color_Box = Color3.fromRGB(255, 255, 255)
+local Color_Tracer = Color3.fromRGB(255, 255, 0)
+local Color_Highlight = Color3.fromRGB(255, 0, 0)
+local Color_Name = Color3.fromRGB(255, 255, 255)
+local Color_Health = Color3.fromRGB(0, 255, 0)
+local Color_Distance = Color3.fromRGB(0, 150, 255)
+
+local ESP_Objects = {}
+
+-- Movement Settings
+local FlyEnabled = false
+local FlySpeed = 50
+local NoclipEnabled = false
+local SpeedEnabled = false
+local SpeedMultiplier = 2
+local JumpEnabled = false
+local JumpPower = 50
+local TeleportPlayerName = nil
+
+-- Combat Settings
+local KillAuraEnabled = false
+local KillAuraRange = 15
+local TriggerbotEnabled = false
+local SilentAimEnabled = false
+
+-- Anti-AFK
+local AntiAFKEnabled = false
+
+-- FPS Counter
+local frameCount = 0
+local lastFPSTime = os.clock()
+local currentFPS = 0
+
+-- ==========================================
+-- HELPER FUNCTIONS
+-- ==========================================
+local function getHumanoid(character)
+   if character then
+      return character:FindFirstChildOfClass("Humanoid")
+   end
+   return nil
+end
+
+local function setNoclip(state)
+   NoclipEnabled = state
+   local character = LocalPlayer.Character
+   if character then
+      for _, part in pairs(character:GetDescendants()) do
+         if part:IsA("BasePart") then
+            part.CanCollide = not state
+         end
+      end
+   end
+end
+
+local function fly()
+   local character = LocalPlayer.Character
+   local humanoid = getHumanoid(character)
+   if not character or not humanoid then return end
+
+   local bodyVelocity = character:FindFirstChild("FlyVelocity") or Instance.new("BodyVelocity")
+   bodyVelocity.Name = "FlyVelocity"
+   bodyVelocity.Velocity = Vector3.new(0, 0, 0)
+   bodyVelocity.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+   bodyVelocity.Parent = character:FindFirstChild("HumanoidRootPart")
+
+   local bodyGyro = character:FindFirstChild("FlyGyro") or Instance.new("BodyGyro")
+   bodyGyro.Name = "FlyGyro"
+   bodyGyro.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
+   bodyGyro.CFrame = Camera.CFrame
+   bodyGyro.Parent = character:FindFirstChild("HumanoidRootPart")
+
+   local direction = Vector3.new()
+   if UserInputService:IsKeyDown(Enum.KeyCode.W) then
+      direction = direction + Camera.CFrame.LookVector
+   end
+   if UserInputService:IsKeyDown(Enum.KeyCode.S) then
+      direction = direction - Camera.CFrame.LookVector
+   end
+   if UserInputService:IsKeyDown(Enum.KeyCode.A) then
+      direction = direction - Camera.CFrame.RightVector
+   end
+   if UserInputService:IsKeyDown(Enum.KeyCode.D) then
+      direction = direction + Camera.CFrame.RightVector
+   end
+   if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+      direction = direction + Vector3.new(0, 1, 0)
+   end
+   if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
+      direction = direction - Vector3.new(0, 1, 0)
+   end
+
+   bodyVelocity.Velocity = direction.Unit * FlySpeed
+end
+
+local function updatePlayerList()
+   local players = {}
+   for _, p in pairs(Players:GetPlayers()) do
+      if p ~= LocalPlayer then
+         table.insert(players, p.Name)
+      end
+   end
+   return players
+end
+
+-- Clean ESP helper
+local function ClearESP(player)
+   if ESP_Objects[player] then
+      pcall(function()
+         if ESP_Objects[player].Box then ESP_Objects[player].Box:Remove() end
+         if ESP_Objects[player].Tracer then ESP_Objects[player].Tracer:Remove() end
+         if ESP_Objects[player].NameTag then ESP_Objects[player].NameTag:Remove() end
+         if ESP_Objects[player].HealthTag then ESP_Objects[player].HealthTag:Remove() end
+         if ESP_Objects[player].DistanceTag then ESP_Objects[player].DistanceTag:Remove() end
+      end)
+      ESP_Objects[player] = nil
+   end
+   if player.Character and player.Character:FindFirstChild("LongNeyyHighlight") then
+      pcall(function() player.Character.LongNeyyHighlight:Destroy() end)
+   end
+end
+
+local function CreateESP(player)
+   if ESP_Objects[player] then ClearESP(player) end
+
+   local box = Drawing.new("Square")
+   box.Visible = false
+   box.Thickness = 1
+   box.Filled = false
+   box.Transparency = 1
+
+   local tracer = Drawing.new("Line")
+   tracer.Visible = false
+   tracer.Thickness = 1
+   tracer.Transparency = 1
+
+   local nameTag = Drawing.new("Text")
+   nameTag.Visible = false
+   nameTag.Center = true
+   nameTag.Outline = true
+   nameTag.Size = 14
+   nameTag.Color = Color_Name
+
+   local healthTag = Drawing.new("Text")
+   healthTag.Visible = false
+   healthTag.Center = true
+   healthTag.Outline = true
+   healthTag.Size = 14
+   healthTag.Color = Color_Health
+
+   local distanceTag = Drawing.new("Text")
+   distanceTag.Visible = false
+   distanceTag.Center = true
+   distanceTag.Outline = true
+   distanceTag.Size = 14
+   distanceTag.Color = Color_Distance
+
+   ESP_Objects[player] = {
+      Box = box,
+      Tracer = tracer,
+      NameTag = nameTag,
+      HealthTag = healthTag,
+      DistanceTag = distanceTag
+   }
+end
+
+Players.PlayerRemoving:Connect(ClearESP)
+
+-- ==========================================
+-- HELPER FUNCTIONS (Aimbot)
+-- ==========================================
+local function IsEnemy(player)
+   if not TeamCheck then return true end
+   if player and player ~= LocalPlayer then
+      if player.Team ~= nil and LocalPlayer.Team ~= nil then
+         return player.Team ~= LocalPlayer.Team
+      end
+   end
+   return true
+end
+
+local function IsVisible(targetPart)
+   if not WallCheck then return true end
+   if not targetPart or not targetPart.Parent then return false end
+   
+   local origin = Camera.CFrame.Position
+   local destination = targetPart.Position
+   local raycastParams = RaycastParams.new()
+   raycastParams.FilterType = RaycastFilterType.Exclude
+   
+   local filterList = {Camera}
+   if LocalPlayer.Character then
+      table.insert(filterList, LocalPlayer.Character)
+   end
+   raycastParams.FilterDescendantsInstances = filterList
+   raycastParams.IgnoreWater = true
+
+   local result = workspace:Raycast(origin, destination - origin, raycastParams)
+   if result then
+      return result.Instance:IsDescendantOf(targetPart.Parent)
+   end
+   return true
+end
+
+local function GetTargetPart(character)
+   if not character then return nil end
+   
+   if AimPart == "Head" then
+      return character:FindFirstChild("Head")
+   elseif AimPart == "HumanoidRootPart" then
+      return character:FindFirstChild("HumanoidRootPart") or character:FindFirstChild("Torso") or character:FindFirstChild("UpperTorso")
+   elseif AimPart == "Torso" then
+      return character:FindFirstChild("Torso") or character:FindFirstChild("UpperTorso") or character:FindFirstChild("HumanoidRootPart")
+   end
+   
+   return character:FindFirstChild("Head") or character:FindFirstChild("HumanoidRootPart")
+end
+
+-- Hàm tính vị trí dự đoán
+local function GetPredictedPosition(targetPart)
+   if not targetPart then return nil end
+   if not AimPrediction then return targetPart.Position end
+   local velocity = targetPart.Velocity
+   local predicted = targetPart.Position + velocity * PredictionAmount
+   return predicted
+end
+
+-- Hàm tìm mục tiêu tốt nhất (gần nhất trong FOV hoặc theo target lock)
+local function GetBestTarget()
+   -- Nếu có TargetLockPlayer, kiểm tra và trả về người đó
+   if TargetLockPlayer then
+      local target = Players:FindFirstChild(TargetLockPlayer)
+      if target and target.Character then
+         local char = target.Character
+         local hum = getHumanoid(char)
+         local targetPart = GetTargetPart(char)
+         if hum and hum.Health > 0 and targetPart then
+            -- Kiểm tra có nhìn thấy không nếu WallCheck bật
+            if WallCheck then
+               if IsVisible(targetPart) then
+                  return target
+               else
+                  return nil -- không thấy mục tiêu lock
+               end
+            else
+               return target
+            end
+         end
+      end
+      return nil -- Mục tiêu lock không còn hoặc chết
+   end
+
+   -- Nếu không có target lock, tìm mục tiêu trong FOV
+   local closestPlayer = nil
+   local shortestDistance = FOVRadius
+   local screenCenter = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+
+   for _, player in pairs(Players:GetPlayers()) do
+      if player ~= LocalPlayer and IsEnemy(player) then
+         local char = player.Character
+         local hum = char and char:FindFirstChildOfClass("Humanoid")
+         local targetPart = GetTargetPart(char)
+         
+         if char and hum and targetPart and hum.Health > 0 then
+            local partPos, onScreen = Camera:WorldToViewportPoint(targetPart.Position)
+            if onScreen and partPos.Z > 0 then -- Z phải dương để đảm bảo trước mặt camera
+               local distance = (Vector2.new(partPos.X, partPos.Y) - screenCenter).Magnitude
+               if distance < shortestDistance and IsVisible(targetPart) then
+                  shortestDistance = distance
+                  closestPlayer = player
+               end
+            end
+         end
+      end
+   end
+   return closestPlayer
+end
+
+-- ==========================================
+-- TAB: MOBILE AIMBOT
+-- ==========================================
+local AimTab = Window:CreateTab("Mobile Aimbot", 4483362458)
+
+local FOVCircle = Drawing.new("Circle")
+FOVCircle.Thickness = 2
+FOVCircle.Color = Color3.fromRGB(255, 255, 255)
+FOVCircle.Filled = false
+FOVCircle.Transparency = 1
+FOVCircle.Visible = false
+
+-- Tạo text hiển thị số người chơi bị dây nối
+local PlayerCountText = Drawing.new("Text")
+PlayerCountText.Text = "Dây nối: 0"
+PlayerCountText.Position = Vector2.new(Camera.ViewportSize.X / 2, 20)
+PlayerCountText.Color = Color3.fromRGB(255, 255, 255)
+PlayerCountText.Size = 20
+PlayerCountText.Center = true
+PlayerCountText.Outline = true
+PlayerCountText.Visible = true
+
+-- Tạo text hiển thị FPS
+local FPSText = Drawing.new("Text")
+FPSText.Text = "FPS: 0"
+FPSText.Position = Vector2.new(Camera.ViewportSize.X - 100, 20)
+FPSText.Color = Color3.fromRGB(255, 255, 0)
+FPSText.Size = 20
+FPSText.Center = true
+FPSText.Outline = true
+FPSText.Visible = true
+
+-- ===== CÁC TOGGLE / SLIDER MỚI =====
+AimTab:CreateToggle({
+   Name = "Bật Auto Aimbot",
+   CurrentValue = false,
+   Flag = "MobileAimbotToggle",
+   Callback = function(Value) AimbotEnabled = Value end,
+})
+
+-- Keybind cho Aimbot
+AimTab:CreateKeybind({
+   Name = "Phím tắt Aimbot",
+   CurrentKeybind = nil,
+   Flag = "AimbotKeybind",
+   Callback = function(Key)
+      AimbotKeybind = Key
+   end,
+})
+
+-- Dropdown chọn mục tiêu lock
+local targetLockDropdown = AimTab:CreateDropdown({
+   Name = "Target Lock (Chọn mục tiêu ưu tiên)",
+   Options = {"None"} .. updatePlayerList(),
+   CurrentOption = {"None"},
+   MultipleOptions = false,
+   Flag = "TargetLockDropdown",
+   Callback = function(Option)
+      if Option[1] == "None" then
+         TargetLockPlayer = nil
+      else
+         TargetLockPlayer = Option[1]
+      end
+   end,
+})
+
+-- Nút làm mới danh sách target lock
+AimTab:CreateButton({
+   Name = "Làm mới danh sách mục tiêu",
+   Callback = function()
+      local newOptions = {"None"}
+      for _, name in pairs(updatePlayerList()) do
+         table.insert(newOptions, name)
+      end
+      targetLockDropdown:Refresh(newOptions, true)
+   end,
+})
+
+AimTab:CreateDropdown({
+   Name = "Vị Trí Aim (Target Part)",
+   Options = {"Head", "HumanoidRootPart", "Torso"},
+   CurrentOption = {"Head"},
+   MultipleOptions = false,
+   Flag = "AimPartDropdown",
+   Callback = function(Option)
+      AimPart = Option[1]
+   end,
+})
+
+AimTab:CreateSlider({
+   Name = "Độ Mượt Lock (Smoothness)",
+   Range = {0, 10},
+   Increment = 1,
+   Suffix = "Level",
+   CurrentValue = 2,
+   Flag = "SmoothSlider",
+   Callback = function(Value) Smoothness = Value / 10 end,
+})
+
+-- Aim Prediction
+AimTab:CreateToggle({
+   Name = "Aim Prediction (Dự đoán chuyển động)",
+   CurrentValue = false,
+   Flag = "AimPredictionToggle",
+   Callback = function(Value) AimPrediction = Value end,
+})
+
+AimTab:CreateSlider({
+   Name = "Hệ số dự đoán",
+   Range = {0, 2},
+   Increment = 0.1,
+   Suffix = "s",
+   CurrentValue = 0.5,
+   Flag = "PredictionSlider",
+   Callback = function(Value) PredictionAmount = Value end,
+})
+
+-- Spinbot
+AimTab:CreateToggle({
+   Name = "Spinbot (Xoay người chống bắn)",
+   CurrentValue = false,
+   Flag = "SpinbotToggle",
+   Callback = function(Value) SpinbotEnabled = Value end,
+})
+
+AimTab:CreateSlider({
+   Name = "Tốc độ Spin (độ/giây)",
+   Range = {5, 360},
+   Increment = 5,
+   Suffix = "deg/s",
+   CurrentValue = 50,
+   Flag = "SpinSpeedSlider",
+   Callback = function(Value) SpinSpeed = Value end,
+})
+
+-- Camera FOV
+AimTab:CreateSlider({
+   Name = "Camera FOV",
+   Range = {30, 120},
+   Increment = 1,
+   Suffix = "deg",
+   CurrentValue = 70,
+   Flag = "CameraFOVSlider",
+   Callback = function(Value)
+      CameraFOV = Value
+      Camera.FieldOfView = Value
+   end,
+})
+
+AimTab:CreateToggle({
+   Name = "Team Check (Bỏ qua đồng đội)",
+   CurrentValue = false,
+   Flag = "TeamCheckToggle",
+   Callback = function(Value) TeamCheck = Value end,
+})
+
+AimTab:CreateToggle({
+   Name = "Wall Check (Nhìn thấy mới Aim)",
+   CurrentValue = false,
+   Flag = "WallCheckToggle",
+   Callback = function(Value) WallCheck = Value end,
+})
+
+AimTab:CreateToggle({
+   Name = "Hiển Thị Vòng FOV",
+   CurrentValue = true,
+   Flag = "ShowFOVToggle",
+   Callback = function(Value) ShowFOV = Value end,
+})
+
+AimTab:CreateToggle({
+   Name = "Vòng FOV 7 Màu (Rainbow FOV)",
+   CurrentValue = true,
+   Flag = "RainbowFOVToggle",
+   Callback = function(Value) RainbowFOV = Value end,
+})
+
+AimTab:CreateSlider({
+   Name = "Kích Thước FOV",
+   Range = {50, 500},
+   Increment = 10,
+   Suffix = "px",
+   CurrentValue = 150,
+   Flag = "FOVSlider",
+   Callback = function(Value) FOVRadius = Value end,
+})
+
+-- ==========================================
+-- TAB: VISUALS (ESP)
+-- ==========================================
+local VisualTab = Window:CreateTab("Visuals", 4483362458)
+
+VisualTab:CreateToggle({
+   Name = "Enable ESP System",
+   CurrentValue = false,
+   Flag = "ESPMaster",
+   Callback = function(Value)
+      ESP_Enabled = Value
+      if not Value then
+         for _, player in pairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer then ClearESP(player) end
+         end
+      else
+         for _, player in pairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer then CreateESP(player) end
+         end
+      end
+   end,
+})
+
+VisualTab:CreateToggle({
+   Name = "ESP Box (Khung)",
+   CurrentValue = false,
+   Flag = "ESPBoxToggle",
+   Callback = function(Value) ESP_Box = Value end,
+})
+
+VisualTab:CreateToggle({
+   Name = "ESP Tracers (Nối dây)",
+   CurrentValue = false,
+   Flag = "ESPTracerToggle",
+   Callback = function(Value) ESP_Tracer = Value end,
+})
+
+VisualTab:CreateToggle({
+   Name = "Player Highlight (Tô màu)",
+   CurrentValue = false,
+   Flag = "ESPHighlightToggle",
+   Callback = function(Value)
+      ESP_Highlight = Value
+      if not Value then
+         for _, player in pairs(Players:GetPlayers()) do
+            if player.Character and player.Character:FindFirstChild("LongNeyyHighlight") then
+               pcall(function() player.Character.LongNeyyHighlight:Destroy() end)
+            end
+         end
+      end
+   end,
+})
+
+VisualTab:CreateToggle({
+   Name = "ESP Name (Tên)",
+   CurrentValue = false,
+   Flag = "ESPNameToggle",
+   Callback = function(Value) ESP_Name = Value end,
+})
+
+VisualTab:CreateToggle({
+   Name = "ESP Health (Máu)",
+   CurrentValue = false,
+   Flag = "ESPHealthToggle",
+   Callback = function(Value) ESP_Health = Value end,
+})
+
+VisualTab:CreateToggle({
+   Name = "ESP Distance (Khoảng cách)",
+   CurrentValue = false,
+   Flag = "ESPDistanceToggle",
+   Callback = function(Value) ESP_Distance = Value end,
+})
+
+-- ==========================================
+-- TAB: MOVEMENT & UTILITY
+-- ==========================================
+local MovementTab = Window:CreateTab("Movement", 4483362458)
+
+MovementTab:CreateToggle({
+   Name = "Speed Hack",
+   CurrentValue = false,
+   Flag = "SpeedToggle",
+   Callback = function(Value)
+      SpeedEnabled = Value
+      local humanoid = getHumanoid(LocalPlayer.Character)
+      if humanoid then
+         if Value then
+            humanoid.WalkSpeed = 16 * SpeedMultiplier
+         else
+            humanoid.WalkSpeed = 16
+         end
+      end
+   end,
+})
+
+MovementTab:CreateSlider({
+   Name = "Tốc độ (x)",
+   Range = {1, 10},
+   Increment = 1,
+   Suffix = "x",
+   CurrentValue = 2,
+   Flag = "SpeedSlider",
+   Callback = function(Value)
+      SpeedMultiplier = Value
+      if SpeedEnabled and LocalPlayer.Character then
+         getHumanoid(LocalPlayer.Character).WalkSpeed = 16 * Value
+      end
+   end,
+})
+
+MovementTab:CreateToggle({
+   Name = "Jump Power",
+   CurrentValue = false,
+   Flag = "JumpToggle",
+   Callback = function(Value)
+      JumpEnabled = Value
+      local humanoid = getHumanoid(LocalPlayer.Character)
+      if humanoid then
+         humanoid.UseJumpPower = true
+         if Value then
+            humanoid.JumpPower = JumpPower
+         else
+            humanoid.JumpPower = 50
+         end
+      end
+   end,
+})
+
+MovementTab:CreateSlider({
+   Name = "Lực nhảy",
+   Range = {50, 300},
+   Increment = 10,
+   Suffix = "studs",
+   CurrentValue = 50,
+   Flag = "JumpSlider",
+   Callback = function(Value)
+      JumpPower = Value
+      if JumpEnabled and LocalPlayer.Character then
+         getHumanoid(LocalPlayer.Character).JumpPower = Value
+      end
+   end,
+})
+
+MovementTab:CreateToggle({
+   Name = "Fly",
+   CurrentValue = false,
+   Flag = "FlyToggle",
+   Callback = function(Value)
+      FlyEnabled = Value
+      if not Value and LocalPlayer.Character then
+         local character = LocalPlayer.Character
+         if character:FindFirstChild("FlyVelocity") then
+            character.FlyVelocity:Destroy()
+         end
+         if character:FindFirstChild("FlyGyro") then
+            character.FlyGyro:Destroy()
+         end
+      end
+   end,
+})
+
+MovementTab:CreateSlider({
+   Name = "Tốc độ bay",
+   Range = {10, 200},
+   Increment = 10,
+   Suffix = "studs/s",
+   CurrentValue = 50,
+   Flag = "FlySpeedSlider",
+   Callback = function(Value)
